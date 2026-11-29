@@ -175,13 +175,13 @@ class PortfolioThemeResolverTest extends TestCase
         // Published assigned theme renders via both subdomain and legacy slug
         $this->get("http://{$domain}/")
             ->assertOk()
-            ->assertViewIs('portfolio.show')
+            ->assertViewIs(PortfolioThemeResolver::DEFAULT_VIEW)
             ->assertSee("Author {$slug}")
             ->assertSee("Project {$slug}");
 
         $this->get("http://localhost/{$slug}")
             ->assertOk()
-            ->assertViewIs('portfolio.show')
+            ->assertViewIs(PortfolioThemeResolver::DEFAULT_VIEW)
             ->assertSee("Author {$slug}");
 
         // Unpublished theme already assigned still renders cleanly
@@ -227,7 +227,7 @@ class PortfolioThemeResolverTest extends TestCase
         $previewResponse = $this->get($signedUrl);
 
         $previewResponse->assertOk()
-            ->assertViewIs('portfolio.show')
+            ->assertViewIs(PortfolioThemeResolver::DEFAULT_VIEW)
             ->assertSee('Admin Preview Mode')
             ->assertSee("Draft Author {$slug}")
             ->assertHeader('Referrer-Policy', 'no-referrer')

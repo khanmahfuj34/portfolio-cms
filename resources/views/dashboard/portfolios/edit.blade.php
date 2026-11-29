@@ -86,7 +86,7 @@
     @endif
 
     <!-- Core Portfolio & Profile Update Form -->
-    <form method="POST" action="{{ route('dashboard.portfolios.update', $portfolio) }}" class="space-y-6">
+    <form method="POST" action="{{ route('dashboard.portfolios.update', $portfolio) }}" enctype="multipart/form-data" class="space-y-6">
         @csrf
         @method('PUT')
 

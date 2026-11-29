@@ -113,14 +113,19 @@ class PortfolioController extends Controller
         $skillsData = $validated['skills'] ?? [];
         $projectsData = $validated['projects'] ?? [];
 
-        $this->portfolioService->create(
-            $request->user(),
-            $portfolioData,
-            $profileData,
-            $navItemsData,
-            $skillsData,
-            $projectsData
-        );
+        try {
+            $this->portfolioService->create(
+                $request->user(),
+                $portfolioData,
+                $profileData,
+                $navItemsData,
+                $skillsData,
+                $projectsData,
+                $request->file('profile_photo')
+            );
+        } catch (\RuntimeException $e) {
+            return back()->withInput()->withErrors(['profile_photo' => $e->getMessage()]);
+        }
 
         return redirect()
             ->route('admin.profiles.index')

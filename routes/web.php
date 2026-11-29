@@ -10,6 +10,7 @@ use App\Http\Controllers\Admin\UserManagementController;
 use App\Http\Controllers\Auth\AdminAuthController;
 use App\Http\Controllers\Auth\SuperAdminAuthController;
 use App\Http\Controllers\Dashboard\AccountDashboardController;
+use App\Http\Controllers\PortfolioContactController;
 use App\Http\Controllers\PublicPortfolioController;
 use App\Http\Controllers\RootController;
 use App\Http\Controllers\SuperAdmin\ThemeController as SuperAdminThemeController;
@@ -31,6 +32,10 @@ Route::domain('{subdomain}.' . $baseDomain)
     ->group(function () {
         Route::get('/', [PublicPortfolioController::class, 'showByHost'])
             ->name('portfolio.subdomain.show');
+
+        Route::post('/contact', [PortfolioContactController::class, 'sendByHost'])
+            ->middleware('throttle:portfolio-contact')
+            ->name('portfolio.subdomain.contact');
     });
 
 /*
@@ -43,6 +48,10 @@ Route::domain('{subdomain}.' . $baseDomain)
 */
 Route::get('/', RootController::class)
     ->name('portfolio.custom-domain.show');
+
+Route::post('/contact', [PortfolioContactController::class, 'sendByHost'])
+    ->middleware('throttle:portfolio-contact')
+    ->name('portfolio.custom-domain.contact');
 
 Route::middleware('base.domain')->group(function () {
 
@@ -353,6 +362,11 @@ Route::middleware('base.domain')->group(function () {
     if (config('portfolio.legacy_slug_fallback', true)) {
         Route::get('/{slug}', [PublicPortfolioController::class, 'show'])
             ->name('portfolio.show')
+            ->where('slug', '^[a-z0-9]+(?:-[a-z0-9]+)*$');
+
+        Route::post('/{slug}/contact', [PortfolioContactController::class, 'sendBySlug'])
+            ->middleware('throttle:portfolio-contact')
+            ->name('portfolio.contact')
             ->where('slug', '^[a-z0-9]+(?:-[a-z0-9]+)*$');
     }
 

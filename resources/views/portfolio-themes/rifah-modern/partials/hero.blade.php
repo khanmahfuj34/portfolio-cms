@@ -6,18 +6,11 @@
     'bioText' => '',
     'projectsCount' => 0,
     'hasAboutSection' => false,
+    'contactSectionId' => 'contact',
 ])
 
 @php
-    $photoPath = is_string($profile?->profile_photo_path) ? trim($profile->profile_photo_path) : '';
-    $avatarUrl = null;
-    if ($photoPath !== '') {
-        if (preg_match('/^(?:https?:\/\/|\/(?!\/))/i', $photoPath)) {
-            $avatarUrl = $photoPath;
-        } elseif (! str_contains($photoPath, '..')) {
-            $avatarUrl = asset('storage/' . ltrim($photoPath, '/'));
-        }
-    }
+    $avatarUrl = $profile?->photoUrl();
 
     $nameParts = preg_split('/\s+/', trim($ownerName)) ?: [];
     $initials = collect($nameParts)
@@ -65,15 +58,13 @@
                     </a>
                 @endif
 
-                @if ($profile?->email)
-                    <a href="mailto:{{ $profile->email }}"
-                       class="inline-flex items-center gap-2 border border-ink/20 px-6 py-3 rounded-lg text-sm font-medium text-ink hover:border-[#C2542D] hover:text-[#C2542D] transition-all hover:scale-[1.03] active:scale-[0.98]">
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                            <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                        </svg>
-                        <span>Contact Me</span>
-                    </a>
-                @endif
+                <a href="#{{ $contactSectionId }}"
+                   class="inline-flex items-center gap-2 border border-ink/20 px-6 py-3 rounded-lg text-sm font-medium text-ink hover:border-[#C2542D] hover:text-[#C2542D] transition-all hover:scale-[1.03] active:scale-[0.98]">
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                    </svg>
+                    <span>Contact Me</span>
+                </a>
             </div>
         </div>
 
@@ -82,6 +73,8 @@
                 @if ($avatarUrl)
                     <img src="{{ $avatarUrl }}"
                          alt="{{ $ownerName }}"
+                         loading="eager"
+                         decoding="async"
                          class="w-full h-full object-cover"
                          onerror="this.classList.add('hidden'); this.nextElementSibling.classList.remove('hidden');">
                     <div class="hidden w-full h-full bg-gradient-to-br from-[#C2542D] to-[#C79A45] text-white flex items-center justify-center font-display text-5xl sm:text-6xl font-bold tracking-tight select-none" aria-hidden="true">

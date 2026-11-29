@@ -83,15 +83,15 @@ class PortfolioCreationTest extends TestCase
         $response->assertDontSee('Draft / Staging');
         $response->assertDontSee('Published / Live');
 
-        // Profile info & photo absence
+        // Profile info & photo upload field
         $response->assertSee('Owner Profile Information');
         $response->assertSee('name="full_name"', false);
         $response->assertSee('name="professional_title"', false);
         $response->assertSee('name="email"', false);
+        $response->assertSee('name="profile_photo"', false);
         $response->assertSee('name="location"', false);
         $response->assertSee('name="bio"', false);
-        $response->assertDontSee('Owner Profile Photo');
-        $response->assertDontSee('name="profile_photo"', false);
+        $response->assertSee('enctype="multipart/form-data"', false);
 
         // Navbar Configuration
         $response->assertSee('Navbar Configuration');

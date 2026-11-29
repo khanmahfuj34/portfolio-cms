@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\HasProfilePhotoValidation;
 use App\Models\Portfolio;
 use App\Models\PortfolioDomain;
 use App\Services\PortfolioDomainService;
@@ -12,6 +13,7 @@ use InvalidArgumentException;
 
 class UpdatePortfolioRequest extends FormRequest
 {
+    use HasProfilePhotoValidation;
     public function authorize(): bool
     {
         $portfolio = $this->route('portfolio');
@@ -67,7 +69,7 @@ class UpdatePortfolioRequest extends FormRequest
                 'string',
                 'max:5000',
             ],
-        ];
+        ] + $this->profilePhotoRules(allowRemoval: true);
     }
 
     public function withValidator(Validator $validator): void
@@ -103,6 +105,6 @@ class UpdatePortfolioRequest extends FormRequest
             'slug.unique' => 'This portfolio slug is already in use.',
             'full_name.required' => 'Owner full name is required.',
             'email.email' => 'Please provide a valid email address.',
-        ];
+        ] + $this->profilePhotoMessages();
     }
 }

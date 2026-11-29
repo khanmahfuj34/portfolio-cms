@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 
 @source '../../views/portfolio-themes/rifah-modern/**/*.blade.php';
+@source '../../views/portfolio/partials/contact-form.blade.php';
 
 @custom-variant dark (&:where(.dark, .dark *));
 

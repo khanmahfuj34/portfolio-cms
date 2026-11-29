@@ -50,6 +50,7 @@
     <form id="portfolio-create-form"
           action="{{ route('dashboard.portfolios.store') }}"
           method="POST"
+          enctype="multipart/form-data"
           class="space-y-6">
         @csrf
 

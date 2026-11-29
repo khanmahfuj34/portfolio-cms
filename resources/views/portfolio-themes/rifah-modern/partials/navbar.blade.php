@@ -1,14 +1,16 @@
-@props(['portfolio', 'profile' => null, 'navItems', 'ownerName'])
+@props(['portfolio', 'profile' => null, 'navItems', 'ownerName' => null])
 
 @php
-    $firstToken = strtoupper(\Illuminate\Support\Str::before(trim($ownerName), ' ') ?: $ownerName);
-    $shortWord = \Illuminate\Support\Str::limit($firstToken, 10, '');
+    $brandName = trim((string) ($ownerName ?: $profile?->full_name ?: $portfolio?->name ?: 'Portfolio'));
+    if ($brandName === '') {
+        $brandName = 'Portfolio';
+    }
 @endphp
 
 <header class="sticky top-0 left-0 w-full z-40 bg-paper/90 backdrop-blur-md border-b border-ink/10 transition-colors">
     <nav class="max-w-6xl mx-auto flex items-center justify-between px-6 py-4 gap-4" aria-label="Primary portfolio navigation">
-        <a href="#home" class="font-display text-lg sm:text-xl font-bold tracking-tight text-ink hover:opacity-90 transition-opacity truncate max-w-[14rem] sm:max-w-xs">
-            <span>{{ $shortWord }}</span><span class="text-[#C2542D]">.{{ strtoupper(\Illuminate\Support\Str::limit($portfolio->slug ?: 'DEV', 6, '')) }}</span>
+        <a href="#home" class="font-display text-lg sm:text-xl font-bold tracking-tight text-ink hover:text-[#C2542D] transition-colors truncate min-w-0 max-w-[14rem] sm:max-w-xs lg:max-w-sm">
+            {{ $brandName }}
         </a>
 
         <ul class="hidden md:flex items-center gap-7 font-medium text-sm">

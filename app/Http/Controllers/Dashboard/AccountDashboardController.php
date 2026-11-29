@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\View\View;
 use InvalidArgumentException;
+use RuntimeException;
 
 class AccountDashboardController extends Controller
 {
@@ -129,14 +130,19 @@ class AccountDashboardController extends Controller
             'profile_photo_path' => null,
         ];
 
-        $this->portfolioService->create(
-            $request->user(),
-            $portfolioData,
-            $profileData,
-            $validated['nav_items'],
-            $validated['skills'] ?? [],
-            $validated['projects'] ?? []
-        );
+        try {
+            $this->portfolioService->create(
+                $request->user(),
+                $portfolioData,
+                $profileData,
+                $validated['nav_items'],
+                $validated['skills'] ?? [],
+                $validated['projects'] ?? [],
+                $request->file('profile_photo')
+            );
+        } catch (RuntimeException $e) {
+            return back()->withInput()->withErrors(['profile_photo' => $e->getMessage()]);
+        }
 
         return redirect()
             ->route('dashboard.portfolios.index')
@@ -179,13 +185,21 @@ class AccountDashboardController extends Controller
         ];
 
         try {
-            $this->portfolioService->update($portfolio, $portfolioData, $profileData);
+            $this->portfolioService->update(
+                $portfolio,
+                $portfolioData,
+                $profileData,
+                $request->file('profile_photo'),
+                $request->boolean('remove_profile_photo')
+            );
 
             return redirect()
                 ->route('dashboard.portfolios.edit', $portfolio)
                 ->with('success', 'Portfolio details updated successfully.');
         } catch (InvalidArgumentException $e) {
             return back()->withInput()->withErrors(['slug' => $e->getMessage()]);
+        } catch (RuntimeException $e) {
+            return back()->withInput()->withErrors(['profile_photo' => $e->getMessage()]);
         }
     }
 

@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\Portfolio;
 use App\Models\User;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Throwable;
 
@@ -12,7 +14,8 @@ class PortfolioService
 {
     public function __construct(
         private readonly PortfolioDomainService $domainService,
-        private readonly ?PortfolioPreviewService $previewService = null
+        private readonly ?PortfolioPreviewService $previewService = null,
+        private readonly ?CloudinaryProfilePhotoService $photoService = null
     ) {}
 
     /**
@@ -32,7 +35,8 @@ class PortfolioService
         array $profileData,
         array $navItemsData,
         array $skillsData = [],
-        array $projectsData = []
+        array $projectsData = [],
+        ?UploadedFile $profilePhoto = null
     ): Portfolio {
         // 1. Defensive Invariant Validation for Navbar Items
         $preparedNavItems = $this->validateAndPrepareNavItems($navItemsData);
@@ -51,13 +55,14 @@ class PortfolioService
             $profileData,
             $preparedNavItems,
             $skillsData,
-            $projectsData
+            $projectsData,
+            $profilePhoto
         ) {
             // A. Create Portfolio belonging to authenticated Super Admin
             $portfolio = $admin->portfolios()->create($portfolioData);
 
             // B. Create Owner Profile linked via portfolio_id
-            $portfolio->profile()->create($profileData);
+            $profile = $portfolio->profile()->create($profileData);
 
             // C. Batch-create all validated Navbar items
             $portfolio->navItems()->createMany($preparedNavItems);
@@ -93,6 +98,22 @@ class PortfolioService
             // F. Create default verified primary local subdomain inside the same transaction
             $this->domainService->createDefaultSubdomain($portfolio);
 
+            // G. Upload profile photo (if supplied) after portfolio ID is assigned; roll back upload on DB failure
+            if ($profilePhoto instanceof UploadedFile) {
+                $uploaded = $this->photoService()->upload($portfolio, $profilePhoto);
+
+                try {
+                    $profile->update([
+                        'profile_photo_path' => $uploaded['secure_url'],
+                        'profile_photo_public_id' => $uploaded['public_id'],
+                    ]);
+                } catch (Throwable $exception) {
+                    $this->cleanupCloudinaryAssetQuietly($portfolio, $uploaded['public_id']);
+
+                    throw $exception;
+                }
+            }
+
             return $portfolio;
         });
     }
@@ -105,27 +126,62 @@ class PortfolioService
     public function update(
         Portfolio $portfolio,
         array $portfolioData,
-        array $profileData
+        array $profileData,
+        ?UploadedFile $profilePhoto = null,
+        bool $removeProfilePhoto = false
     ): Portfolio {
         unset($portfolioData['user_id'], $portfolioData['status'], $portfolioData['published_at']);
+        unset($profileData['profile_photo_path'], $profileData['profile_photo_public_id']);
 
-        return DB::transaction(function () use ($portfolio, $portfolioData, $profileData): Portfolio {
-            $slugChanged = array_key_exists('slug', $portfolioData)
-                && $portfolioData['slug'] !== $portfolio->slug;
+        $portfolio->loadMissing('profile');
+        $previousPublicId = trim((string) ($portfolio->profile?->profile_photo_public_id ?? ''));
+        $uploaded = null;
 
-            $portfolio->update($portfolioData);
+        if ($profilePhoto instanceof UploadedFile) {
+            $uploaded = $this->photoService()->upload($portfolio, $profilePhoto);
+            $profileData['profile_photo_path'] = $uploaded['secure_url'];
+            $profileData['profile_photo_public_id'] = $uploaded['public_id'];
+        } elseif ($removeProfilePhoto) {
+            $profileData['profile_photo_path'] = null;
+            $profileData['profile_photo_public_id'] = null;
+        }
 
-            $portfolio->profile()->updateOrCreate(
-                ['portfolio_id' => $portfolio->id],
+        try {
+            $updated = DB::transaction(function () use (
+                $portfolio,
+                $portfolioData,
                 $profileData
-            );
+            ): Portfolio {
+                $slugChanged = array_key_exists('slug', $portfolioData)
+                    && $portfolioData['slug'] !== $portfolio->slug;
 
-            if ($slugChanged) {
-                $this->domainService->syncDefaultSubdomain($portfolio, $portfolio->slug);
+                $portfolio->update($portfolioData);
+
+                $portfolio->profile()->updateOrCreate(
+                    ['portfolio_id' => $portfolio->id],
+                    $profileData
+                );
+
+                if ($slugChanged) {
+                    $this->domainService->syncDefaultSubdomain($portfolio, $portfolio->slug);
+                }
+
+                return $portfolio->refresh();
+            });
+        } catch (Throwable $exception) {
+            if ($uploaded !== null) {
+                $this->cleanupCloudinaryAssetQuietly($portfolio, $uploaded['public_id']);
             }
 
-            return $portfolio->refresh();
-        });
+            throw $exception;
+        }
+
+        $newPublicId = $uploaded['public_id'] ?? null;
+        if ($previousPublicId !== '' && ($uploaded !== null || $removeProfilePhoto) && $previousPublicId !== $newPublicId) {
+            $this->cleanupCloudinaryAssetQuietly($portfolio, $previousPublicId);
+        }
+
+        return $updated;
     }
 
     /**
@@ -135,11 +191,18 @@ class PortfolioService
      */
     public function delete(Portfolio $portfolio): void
     {
+        $portfolio->loadMissing('profile');
+        $publicId = trim((string) ($portfolio->profile?->profile_photo_public_id ?? ''));
+
         DB::transaction(function () use ($portfolio): void {
             $portfolio->delete();
         });
 
         $this->previewService()->revokeAllForPortfolio($portfolio);
+
+        if ($publicId !== '') {
+            $this->cleanupCloudinaryAssetQuietly($portfolio, $publicId);
+        }
     }
 
     /**
@@ -291,6 +354,24 @@ class PortfolioService
     private function previewService(): PortfolioPreviewService
     {
         return $this->previewService ?? app(PortfolioPreviewService::class);
+    }
+
+    private function photoService(): CloudinaryProfilePhotoService
+    {
+        return $this->photoService ?? app(CloudinaryProfilePhotoService::class);
+    }
+
+    private function cleanupCloudinaryAssetQuietly(Portfolio $portfolio, string $publicId): void
+    {
+        try {
+            $this->photoService()->delete($portfolio, $publicId);
+        } catch (Throwable $exception) {
+            Log::warning('Best-effort Cloudinary profile photo cleanup failed.', [
+                'portfolio_id' => $portfolio->id,
+                'public_id' => $publicId,
+                'error' => $exception->getMessage(),
+            ]);
+        }
     }
 
     /**

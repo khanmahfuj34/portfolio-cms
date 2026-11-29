@@ -15,11 +15,23 @@
     $experienceItem = $visibleNav->first(fn ($item) => strtolower((string) $item->section_key) === 'experience');
     $educationItem = $visibleNav->first(fn ($item) => strtolower((string) $item->section_key) === 'education');
     $contactItem = $visibleNav->first(fn ($item) => strtolower((string) $item->section_key) === 'contact');
+    $contactSectionId = $contactItem?->section_key ?: 'contact';
 
     $knownKeys = ['home', 'about', 'skills', 'projects', 'experience', 'education', 'contact'];
     $extraSections = $visibleNav->filter(
         fn ($item) => $item->section_key && ! in_array(strtolower((string) $item->section_key), $knownKeys, true)
     );
+
+    $isPreviewMode = ! empty($isPreview);
+    $contactAction = '';
+    if (! $isPreviewMode) {
+        $domainService = app(\App\Services\PortfolioDomainService::class);
+        if (! $domainService->isBaseHost(request()->getHost())) {
+            $contactAction = '/contact';
+        } elseif (config('portfolio.legacy_slug_fallback', true) && ! empty($portfolio?->slug)) {
+            $contactAction = route('portfolio.contact', ['slug' => $portfolio->slug], false);
+        }
+    }
 @endphp
 <!DOCTYPE html>
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="rm-theme-root">
@@ -90,6 +102,7 @@
             'bioText' => $bioText,
             'projectsCount' => $projectsCollection->count(),
             'hasAboutSection' => (bool) ($aboutItem || $bioText !== ''),
+            'contactSectionId' => $contactSectionId,
         ])
 
         @if ($aboutItem || $bioText !== '' || ($profile?->location ?? '') !== '')
@@ -151,13 +164,14 @@
             </section>
         @endforeach
 
-        @if ($contactItem || ($profile?->email ?? '') !== '' || ($profile?->location ?? '') !== '')
-            @include('portfolio-themes.rifah-modern.partials.contact', [
-                'profile' => $profile,
-                'sectionTitle' => $contactItem?->label ?: 'Get In Touch',
-                'sectionId' => $contactItem?->section_key ?: 'contact',
-            ])
-        @endif
+        @include('portfolio-themes.rifah-modern.partials.contact', [
+            'portfolio' => $portfolio,
+            'profile' => $profile,
+            'sectionTitle' => $contactItem?->label ?: 'Get In Touch',
+            'sectionId' => $contactSectionId,
+            'contactAction' => $contactAction,
+            'isPreview' => $isPreviewMode,
+        ])
     </main>
 
     @include('portfolio-themes.rifah-modern.partials.footer', [

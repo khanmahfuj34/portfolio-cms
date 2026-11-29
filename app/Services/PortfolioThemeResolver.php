@@ -9,7 +9,7 @@ use Illuminate\Support\Facades\View;
 class PortfolioThemeResolver
 {
     public const DEFAULT_KEY = 'default';
-    public const DEFAULT_VIEW = 'portfolio.show';
+    public const DEFAULT_VIEW = 'portfolio-themes.default.index';
     public const RIFAH_MODERN_KEY = 'rifah-modern';
     public const RIFAH_MODERN_VIEW = 'portfolio-themes.rifah-modern.index';
 

@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\HasProfilePhotoValidation;
 use App\Models\Portfolio;
 use App\Models\PortfolioDomain;
 use App\Services\PortfolioDomainService;
@@ -12,6 +13,7 @@ use InvalidArgumentException;
 
 class StorePortfolioRequest extends FormRequest
 {
+    use HasProfilePhotoValidation;
     /**
      * Authorize Super Admin or Individual Admin via PortfolioPolicy.
      */
@@ -249,7 +251,7 @@ class StorePortfolioRequest extends FormRequest
                 'integer',
                 'min:0',
             ],
-        ];
+        ] + $this->profilePhotoRules();
     }
 
     /**
@@ -477,6 +479,6 @@ class StorePortfolioRequest extends FormRequest
             'nav_items.*.sort_order.max' => 'Sort order cannot exceed 10.',
             'nav_items.*.is_visible.required' => 'Visibility state is required for each navbar item.',
             'nav_items.*.is_visible.boolean' => 'Visibility state must be true or false.',
-        ];
+        ] + $this->profilePhotoMessages();
     }
 }

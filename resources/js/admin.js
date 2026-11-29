@@ -7,6 +7,7 @@ import { initSlugGenerator, initFormActions } from './admin/portfolios/portfolio
 import { initNavbarManager } from './admin/portfolios/navbar-manager';
 import { initSkillsManager } from './admin/portfolios/skills-manager';
 import { initProjectsManager } from './admin/portfolios/projects-manager';
+import { initProfilePhotoUpload } from './admin/portfolios/profile-photo-upload';
 
 export function initModalManager() {
     document.addEventListener('click', (e) => {
@@ -57,6 +58,7 @@ document.addEventListener('DOMContentLoaded', () => {
     initNavbarManager();
     initSkillsManager();
     initProjectsManager();
+    initProfilePhotoUpload();
     initFormActions();
 });
 
