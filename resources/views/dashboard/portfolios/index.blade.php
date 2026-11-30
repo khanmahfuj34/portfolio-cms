@@ -97,7 +97,7 @@
                                            target="_blank"
                                            rel="noopener noreferrer"
                                            class="inline-flex items-center gap-1 text-brass-ink hover:underline font-mono">
-                                            <span>{{ $portfolio->primaryDomain->domain }}</span>
+                                            <span>{{ $domainService->effectiveHostnameFor($portfolio->primaryDomain) }}</span>
                                         </a>
                                     @endif
                                     <span class="font-mono text-ink-mute">/{{ $portfolio->slug }}</span>

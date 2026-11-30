@@ -112,32 +112,16 @@ class AccountDashboardController extends Controller
      */
     public function store(StorePortfolioRequest $request): RedirectResponse
     {
-        $validated = $request->validated();
-
-        $portfolioData = [
-            'name' => $validated['name'],
-            'slug' => $validated['slug'],
-            'description' => $validated['description'] ?? null,
-            'status' => 'draft',
-        ];
-
-        $profileData = [
-            'full_name' => $validated['full_name'],
-            'professional_title' => $validated['professional_title'] ?? null,
-            'email' => $validated['email'] ?? null,
-            'location' => $validated['location'] ?? null,
-            'bio' => $validated['bio'] ?? null,
-            'profile_photo_path' => null,
-        ];
+        $payloads = $request->toPortfolioPayloads();
 
         try {
             $this->portfolioService->create(
                 $request->user(),
-                $portfolioData,
-                $profileData,
-                $validated['nav_items'],
-                $validated['skills'] ?? [],
-                $validated['projects'] ?? [],
+                $payloads['portfolio'],
+                $payloads['profile'],
+                $payloads['nav_items'],
+                $payloads['skills'],
+                $payloads['projects'],
                 $request->file('profile_photo')
             );
         } catch (RuntimeException $e) {
@@ -300,44 +284,10 @@ class AccountDashboardController extends Controller
      */
     private function loadOwnerPortfoliosData(Request $request): array
     {
-        $user = $request->user();
-        $search = trim((string) $request->query('search', ''));
-        $status = $request->query('status');
-
-        $baseQuery = $user->portfolios();
-
-        $portfoliosQuery = (clone $baseQuery)
-            ->with(['profile', 'primaryDomain'])
-            ->withCount('navItems');
-
-        if ($search !== '') {
-            $portfoliosQuery->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                    ->orWhere('slug', 'like', "%{$search}%")
-                    ->orWhereHas('profile', function ($pq) use ($search) {
-                        $pq->where('full_name', 'like', "%{$search}%")
-                            ->orWhere('email', 'like', "%{$search}%")
-                            ->orWhere('professional_title', 'like', "%{$search}%");
-                    });
-            });
-        }
-
-        if ($status && in_array($status, ['published', 'draft'], true)) {
-            $portfoliosQuery->where('status', $status);
-        }
-
-        $portfolios = $portfoliosQuery
-            ->latest('id')
-            ->paginate(10)
-            ->withQueryString();
-
-        $stats = [
-            'total' => (clone $baseQuery)->count(),
-            'published' => (clone $baseQuery)->where('status', 'published')->count(),
-            'draft' => (clone $baseQuery)->where('status', 'draft')->count(),
-            'domains' => (clone $baseQuery)->whereHas('primaryDomain')->count(),
-        ];
-
-        return compact('portfolios', 'stats', 'search', 'status');
+        return $this->portfolioService->getListingData(
+            owner: $request->user(),
+            search: (string) $request->query('search', ''),
+            status: $request->query('status')
+        );
     }
 }

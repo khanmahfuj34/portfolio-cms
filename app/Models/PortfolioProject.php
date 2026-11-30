@@ -35,4 +35,25 @@ class PortfolioProject extends Model
     {
         return $this->belongsTo(Portfolio::class);
     }
+
+    /**
+     * Normalize, trim, and deduplicate a list of technology labels.
+     *
+     * @param  array<int, mixed>  $technologies
+     * @return array<int, string>
+     */
+    public static function normalizeTechnologies(array $technologies): array
+    {
+        $normalized = array_map(
+            static fn ($technology): string => trim((string) $technology),
+            $technologies
+        );
+
+        $normalized = array_filter(
+            $normalized,
+            static fn (string $technology): bool => $technology !== ''
+        );
+
+        return array_values(array_unique($normalized));
+    }
 }

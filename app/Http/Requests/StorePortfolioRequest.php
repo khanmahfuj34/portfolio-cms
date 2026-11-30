@@ -2,17 +2,17 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\HasPortfolioSlugDomainValidation;
 use App\Http\Requests\Concerns\HasProfilePhotoValidation;
 use App\Models\Portfolio;
-use App\Models\PortfolioDomain;
-use App\Services\PortfolioDomainService;
+use App\Models\PortfolioProject;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use InvalidArgumentException;
 
 class StorePortfolioRequest extends FormRequest
 {
+    use HasPortfolioSlugDomainValidation;
     use HasProfilePhotoValidation;
     /**
      * Authorize Super Admin or Individual Admin via PortfolioPolicy.
@@ -54,9 +54,11 @@ class StorePortfolioRequest extends FormRequest
                 if (is_array($project)) {
                     $techs = $project['technologies'] ?? [];
                     if (is_string($techs)) {
-                        $techs = array_values(array_filter(array_map('trim', explode(',', $techs))));
+                        $techs = PortfolioProject::normalizeTechnologies(explode(',', $techs));
                     } elseif (is_array($techs)) {
-                        $techs = array_values(array_filter(array_map(fn($t) => trim((string)$t), $techs)));
+                        $techs = PortfolioProject::normalizeTechnologies($techs);
+                    } else {
+                        $techs = [];
                     }
                     $project['technologies'] = $techs;
                     $project['is_featured'] = !empty($project['is_featured']) && $project['is_featured'] !== '0';
@@ -260,21 +262,7 @@ class StorePortfolioRequest extends FormRequest
     public function withValidator(Validator $validator): void
     {
         $validator->after(function (Validator $validator) {
-            $rawSlug = $this->input('slug');
-            if (is_string($rawSlug) && trim($rawSlug) !== '' && ! $validator->errors()->has('slug')) {
-                $domainService = app(PortfolioDomainService::class);
-                try {
-                    $hostname = $domainService->buildSubdomainHostname($rawSlug);
-                    if (PortfolioDomain::where('domain', $hostname)->exists()) {
-                        $validator->errors()->add(
-                            'slug',
-                            "The subdomain '{$hostname}' is already registered."
-                        );
-                    }
-                } catch (InvalidArgumentException $e) {
-                    $validator->errors()->add('slug', $e->getMessage());
-                }
-            }
+            $this->validateSubdomainAvailability($validator);
 
             $rawItems = $this->input('nav_items');
 
@@ -443,6 +431,41 @@ class StorePortfolioRequest extends FormRequest
         }
 
         return $validated;
+    }
+
+    /**
+     * Extract normalized attribute groups for PortfolioService::create().
+     *
+     * @return array{
+     *     portfolio: array{name: string, slug: string, description: ?string},
+     *     profile: array{full_name: string, professional_title: ?string, email: ?string, location: ?string, bio: ?string, profile_photo_path: null},
+     *     nav_items: array<int, array<string, mixed>>,
+     *     skills: array<int, mixed>,
+     *     projects: array<int, mixed>,
+     * }
+     */
+    public function toPortfolioPayloads(): array
+    {
+        $validated = $this->validated();
+
+        return [
+            'portfolio' => [
+                'name' => $validated['name'],
+                'slug' => $validated['slug'],
+                'description' => $validated['description'] ?? null,
+            ],
+            'profile' => [
+                'full_name' => $validated['full_name'],
+                'professional_title' => $validated['professional_title'] ?? null,
+                'email' => $validated['email'] ?? null,
+                'location' => $validated['location'] ?? null,
+                'bio' => $validated['bio'] ?? null,
+                'profile_photo_path' => null,
+            ],
+            'nav_items' => $validated['nav_items'],
+            'skills' => $validated['skills'] ?? [],
+            'projects' => $validated['projects'] ?? [],
+        ];
     }
 
     /**

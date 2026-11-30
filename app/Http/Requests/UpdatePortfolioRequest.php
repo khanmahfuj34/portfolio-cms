@@ -2,17 +2,16 @@
 
 namespace App\Http\Requests;
 
+use App\Http\Requests\Concerns\HasPortfolioSlugDomainValidation;
 use App\Http\Requests\Concerns\HasProfilePhotoValidation;
 use App\Models\Portfolio;
-use App\Models\PortfolioDomain;
-use App\Services\PortfolioDomainService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
-use InvalidArgumentException;
 
 class UpdatePortfolioRequest extends FormRequest
 {
+    use HasPortfolioSlugDomainValidation;
     use HasProfilePhotoValidation;
     public function authorize(): bool
     {
@@ -76,22 +75,8 @@ class UpdatePortfolioRequest extends FormRequest
     {
         $validator->after(function (Validator $validator) {
             $portfolio = $this->route('portfolio');
-            $rawSlug = $this->input('slug');
-
-            if ($portfolio instanceof Portfolio && is_string($rawSlug) && trim($rawSlug) !== '' && ! $validator->errors()->has('slug')) {
-                $domainService = app(PortfolioDomainService::class);
-                try {
-                    $hostname = $domainService->buildSubdomainHostname($rawSlug);
-                    $existsElsewhere = PortfolioDomain::where('domain', $hostname)
-                        ->where('portfolio_id', '!=', $portfolio->id)
-                        ->exists();
-
-                    if ($existsElsewhere) {
-                        $validator->errors()->add('slug', "The subdomain '{$hostname}' is already registered.");
-                    }
-                } catch (InvalidArgumentException $e) {
-                    $validator->errors()->add('slug', $e->getMessage());
-                }
+            if ($portfolio instanceof Portfolio) {
+                $this->validateSubdomainAvailability($validator, (int) $portfolio->id);
             }
         });
     }

@@ -5,20 +5,14 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ApplyThemeRequest;
 use App\Models\Portfolio;
-use App\Models\PortfolioNavItem;
-use App\Models\PortfolioProfile;
-use App\Models\PortfolioProject;
-use App\Models\PortfolioSkill;
 use App\Models\Theme;
 use App\Models\User;
 use App\Services\PortfolioThemeResolver;
-use App\Services\ThemeApplicationService;
 use App\Services\ThemeService;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\View as ViewFacade;
 use InvalidArgumentException;
@@ -27,7 +21,6 @@ class ThemeController extends Controller
 {
     public function __construct(
         private readonly ThemeService $themeService,
-        private readonly ThemeApplicationService $themeApplicationService,
         private readonly PortfolioThemeResolver $themeResolver
     ) {}
 
@@ -126,7 +119,7 @@ class ThemeController extends Controller
             $previewPortfolio->setRelation('skills', $ownedPortfolio->skills);
             $previewPortfolio->setRelation('projects', $ownedPortfolio->projects);
         } else {
-            $previewPortfolio = $this->buildNeutralPreviewPortfolio($theme);
+            $previewPortfolio = $this->themeResolver->buildNeutralPreviewPortfolio($theme);
         }
 
         $view = $this->themeResolver->resolveView($previewPortfolio);
@@ -135,18 +128,14 @@ class ThemeController extends Controller
             return $this->previewUnavailableResponse($theme);
         }
 
-        return response()
-            ->view($view, [
-                'portfolio' => $previewPortfolio,
-                'profile' => $previewPortfolio->profile,
-                'navItems' => $previewPortfolio->navItems,
-                'skills' => $previewPortfolio->skills,
-                'projects' => $previewPortfolio->projects,
-                'isPreview' => true,
-            ])
-            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
-            ->header('Referrer-Policy', 'no-referrer')
-            ->header('X-Robots-Tag', 'noindex, nofollow');
+        return $this->themeResolver->previewResponse($view, [
+            'portfolio' => $previewPortfolio,
+            'profile' => $previewPortfolio->profile,
+            'navItems' => $previewPortfolio->navItems,
+            'skills' => $previewPortfolio->skills,
+            'projects' => $previewPortfolio->projects,
+            'isPreview' => true,
+        ]);
     }
 
     /**
@@ -169,10 +158,8 @@ class ThemeController extends Controller
     {
         $actor = $this->individualAdmin($request);
 
-        Gate::forUser($actor)->authorize('apply', [$theme, $portfolio]);
-
         try {
-            $updated = $this->themeApplicationService->apply($theme, $portfolio, $actor);
+            $updated = $this->themeService->apply($theme, $portfolio, $actor);
         } catch (InvalidArgumentException $exception) {
             return response()->json([
                 'success' => false,
@@ -230,75 +217,8 @@ class ThemeController extends Controller
 
     private function previewUnavailableResponse(Theme $theme): Response
     {
-        return response()
-            ->view('dashboard.themes.preview-unavailable', [
-                'theme' => $theme,
-            ])
-            ->header('Cache-Control', 'no-store, no-cache, must-revalidate, private')
-            ->header('Referrer-Policy', 'no-referrer')
-            ->header('X-Robots-Tag', 'noindex, nofollow');
-    }
-
-    /**
-     * Build a non-persisted neutral sample fixture when previewing without an owned portfolio.
-     */
-    private function buildNeutralPreviewPortfolio(Theme $theme): Portfolio
-    {
-        $portfolio = new Portfolio([
-            'name' => $theme->name . ' Preview',
-            'slug' => 'demo',
-            'description' => 'Neutral structural preview showing typography, color hierarchy, and section layout for this theme.',
-            'status' => 'draft',
+        return $this->themeResolver->previewResponse('dashboard.themes.preview-unavailable', [
+            'theme' => $theme,
         ]);
-        $portfolio->setRelation('theme', $theme);
-
-        $profile = new PortfolioProfile([
-            'full_name' => 'Portfolio Owner',
-            'professional_title' => $theme->category ? $theme->category . ' Showcase' : 'Theme Layout Preview',
-            'bio' => 'This sample layout demonstrates how headings, biography copy, skills, and project cards look when this theme is applied.',
-            'email' => null,
-            'location' => null,
-            'profile_photo_path' => null,
-        ]);
-
-        $navItems = new Collection([
-            new PortfolioNavItem(['label' => 'Home', 'section_key' => 'home', 'sort_order' => 1, 'is_visible' => true]),
-            new PortfolioNavItem(['label' => 'About', 'section_key' => 'about', 'sort_order' => 2, 'is_visible' => true]),
-            new PortfolioNavItem(['label' => 'Skills', 'section_key' => 'skills', 'sort_order' => 3, 'is_visible' => true]),
-            new PortfolioNavItem(['label' => 'Projects', 'section_key' => 'projects', 'sort_order' => 4, 'is_visible' => true]),
-        ]);
-
-        $skills = new Collection([
-            new PortfolioSkill(['name' => 'Layout Architecture']),
-            new PortfolioSkill(['name' => 'Responsive Grid']),
-            new PortfolioSkill(['name' => 'Design Systems']),
-            new PortfolioSkill(['name' => 'Typography']),
-        ]);
-
-        $projects = new Collection([
-            new PortfolioProject([
-                'title' => 'Sample Showcase Module A',
-                'description' => 'Representative featured card demonstrating tag pills, typography contrast, and spacing.',
-                'technologies' => ['Responsive', 'Grid', 'Accessible'],
-                'is_featured' => true,
-                'is_visible' => true,
-                'sort_order' => 1,
-            ]),
-            new PortfolioProject([
-                'title' => 'Sample Showcase Module B',
-                'description' => 'Standard card layout preview with neutral sample copy and technology labels.',
-                'technologies' => ['Templates', 'UI Layout'],
-                'is_featured' => false,
-                'is_visible' => true,
-                'sort_order' => 2,
-            ]),
-        ]);
-
-        $portfolio->setRelation('profile', $profile);
-        $portfolio->setRelation('navItems', $navItems);
-        $portfolio->setRelation('skills', $skills);
-        $portfolio->setRelation('projects', $projects);
-
-        return $portfolio;
     }
 }

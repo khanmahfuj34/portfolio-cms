@@ -331,4 +331,147 @@ class SubdomainRoutingTest extends TestCase
 
         $this->get("http://{$customHost}/")->assertStatus(404);
     }
+
+    public function test_legacy_localhost_domain_resolves_for_configured_custom_base_domain(): void
+    {
+        $slug = 'legacy-' . uniqid();
+        $portfolio = $this->createPublishedPortfolio($slug, 'Legacy Subdomain Owner');
+        $domain = $portfolio->domains()->where('type', PortfolioDomain::TYPE_SUBDOMAIN)->firstOrFail();
+        $domain->update(['domain' => "{$slug}.localhost"]);
+
+        config([
+            'portfolio.base_domain' => 'nahid-rana.test',
+            'portfolio.local_portfolio_tld' => '',
+        ]);
+
+        $resolved = $this->domainService->resolveVerifiedDomain("{$slug}.nahid-rana.test");
+        $this->assertNotNull($resolved);
+        $this->assertSame($domain->id, $resolved->id);
+        $this->assertSame("{$slug}.nahid-rana.test", $this->domainService->effectiveHostnameFor($domain));
+        $this->assertSame("http://{$slug}.nahid-rana.test", $this->domainService->publicUrlFor($domain));
+
+        // Reserved and multi-level subdomains remain blocked
+        $this->assertNull($this->domainService->resolveVerifiedDomain('admin.nahid-rana.test'));
+        $this->assertNull($this->domainService->resolveVerifiedDomain("nested.{$slug}.nahid-rana.test"));
+
+        // Explicit unverified record blocks fallback
+        $this->domainService->attachDomain($portfolio, "{$slug}.nahid-rana.test", PortfolioDomain::TYPE_SUBDOMAIN, false, false);
+        $this->assertNull($this->domainService->resolveVerifiedDomain("{$slug}.nahid-rana.test"));
+
+        // Verified custom domains preserve their exact hostname
+        $custom = $this->domainService->attachDomain($portfolio, "custom-{$slug}.example.com", PortfolioDomain::TYPE_CUSTOM, false, true);
+        $this->assertSame("custom-{$slug}.example.com", $this->domainService->effectiveHostnameFor($custom));
+    }
+
+    public function test_root_base_domain_never_resolves_as_portfolio_even_with_matching_slug(): void
+    {
+        // Note: live DB may already have slug=nahid-rana, so use an isolated portfolio if absent
+        $targetPortfolio = Portfolio::where('slug', 'nahid-rana')->first();
+        if (! $targetPortfolio) {
+            $targetPortfolio = $this->createPublishedPortfolio('nahid-rana', 'Nahid Matching Slug');
+        }
+
+        config([
+            'portfolio.base_domain' => 'nahid-rana.test',
+            'portfolio.local_portfolio_tld' => '',
+        ]);
+
+        $this->assertNull($this->domainService->resolveVerifiedDomain('nahid-rana.test'));
+        $this->assertTrue($this->domainService->isBaseHost('nahid-rana.test'));
+
+        $resolvedSubdomain = $this->domainService->resolveVerifiedDomain('nahid-rana.nahid-rana.test');
+        $this->assertNotNull($resolvedSubdomain);
+        $this->assertSame($targetPortfolio->id, $resolvedSubdomain->portfolio_id);
+    }
+
+    public function test_local_root_tld_resolves_multiple_test_portfolios_and_rejects_nested_subdomains(): void
+    {
+        $slugA = 'root-a-' . uniqid();
+        $slugB = 'root-b-' . uniqid();
+
+        $portfolioA = $this->createPublishedPortfolio($slugA, 'Root TLD Owner A');
+        $portfolioB = $this->createPublishedPortfolio($slugB, 'Root TLD Owner B');
+
+        $domainA = $portfolioA->domains()->where('type', PortfolioDomain::TYPE_SUBDOMAIN)->firstOrFail();
+        $domainB = $portfolioB->domains()->where('type', PortfolioDomain::TYPE_SUBDOMAIN)->firstOrFail();
+        $domainA->update(['domain' => "{$slugA}.localhost"]);
+        $domainB->update(['domain' => "{$slugB}.localhost"]);
+
+        config([
+            'portfolio.base_domain' => 'portfolio-cms.test',
+            'portfolio.local_portfolio_tld' => 'test',
+        ]);
+
+        // Multiple root-level .test domains resolve cleanly from untouched .localhost records
+        $resolvedA = $this->domainService->resolveVerifiedDomain("{$slugA}.test");
+        $resolvedB = $this->domainService->resolveVerifiedDomain("{$slugB}.test");
+
+        $this->assertSame($portfolioA->id, $resolvedA?->portfolio_id);
+        $this->assertSame($portfolioB->id, $resolvedB?->portfolio_id);
+        $this->assertSame("{$slugA}.test", $this->domainService->effectiveHostnameFor($domainA));
+        $this->assertSame("http://{$slugA}.test", $this->domainService->publicUrlFor($domainA));
+        $this->assertSame("http://{$slugB}.test", $this->domainService->publicUrlFor($domainB));
+
+        // CMS base hosts never resolve as portfolios
+        $this->assertTrue($this->domainService->isBaseHost('portfolio-cms.test'));
+        $this->assertTrue($this->domainService->isBaseHost('localhost'));
+        $this->assertNull($this->domainService->resolveVerifiedDomain('portfolio-cms.test'));
+        $this->assertNull($this->domainService->resolveVerifiedDomain('localhost'));
+
+        // Nested subdomains & reserved hostnames must NOT resolve
+        $this->assertNull($this->domainService->resolveVerifiedDomain("{$slugA}.nahid-rana.test"));
+        $this->assertNull($this->domainService->resolveVerifiedDomain("{$slugA}.portfolio-cms.test"));
+        $this->assertNull($this->domainService->resolveVerifiedDomain('admin.test'));
+        $this->assertNull($this->domainService->resolveVerifiedDomain('dashboard.test'));
+
+        // Explicit unverified custom domain cannot bypass verification via .test fallback
+        $this->domainService->attachDomain($portfolioA, "{$slugA}.test", PortfolioDomain::TYPE_CUSTOM, false, false);
+        $this->assertNull($this->domainService->resolveVerifiedDomain("{$slugA}.test"));
+
+        // Verified custom domains still resolve with their exact hostname
+        $custom = $this->domainService->attachDomain($portfolioB, "custom-{$slugB}.example.com", PortfolioDomain::TYPE_CUSTOM, false, true);
+        $this->assertSame($portfolioB->id, $this->domainService->resolveVerifiedDomain("custom-{$slugB}.example.com")?->portfolio_id);
+        $this->assertSame("custom-{$slugB}.example.com", $this->domainService->effectiveHostnameFor($custom));
+    }
+
+    public function test_http_routing_serves_multiple_root_test_portfolios_and_isolates_cms_base_host(): void
+    {
+        $slugA = 'http-test-a-' . uniqid();
+        $slugB = 'http-test-b-' . uniqid();
+
+        $portfolioA = $this->createPublishedPortfolio($slugA, 'Portfolio Alpha Owner');
+        $portfolioB = $this->createPublishedPortfolio($slugB, 'Portfolio Beta Owner');
+
+        $portfolioA->domains()->where('type', PortfolioDomain::TYPE_SUBDOMAIN)->firstOrFail()->update(['domain' => "{$slugA}.localhost"]);
+        $portfolioB->domains()->where('type', PortfolioDomain::TYPE_SUBDOMAIN)->firstOrFail()->update(['domain' => "{$slugB}.localhost"]);
+
+        $hostSuffix = $this->domainService->portfolioHostSuffix();
+        $baseDomain = $this->domainService->baseDomain();
+
+        $this->get("http://{$slugA}.{$hostSuffix}/")
+            ->assertStatus(200)
+            ->assertSee('Portfolio Alpha Owner')
+            ->assertDontSee('Portfolio Beta Owner');
+
+        $this->get("http://{$slugB}.{$hostSuffix}/")
+            ->assertStatus(200)
+            ->assertSee('Portfolio Beta Owner')
+            ->assertDontSee('Portfolio Alpha Owner');
+
+        // Portfolio hostnames never expose CMS admin/dashboard/auth routes
+        $this->get("http://{$slugA}.{$hostSuffix}/dashboard")->assertStatus(404);
+        $this->get("http://{$slugA}.{$hostSuffix}/admin")->assertStatus(404);
+        $this->get("http://{$slugA}.{$hostSuffix}/login")->assertStatus(404);
+
+        // Nested subdomains return 404
+        $this->get("http://{$slugA}.nahid-rana.test/")->assertStatus(404);
+        if ($hostSuffix !== $baseDomain) {
+            $this->get("http://{$slugA}.{$baseDomain}/")->assertStatus(404);
+        }
+
+        // CMS base host and localhost fallback remain accessible
+        $this->get("http://{$baseDomain}/")->assertStatus(200);
+        $this->get("http://{$baseDomain}/login")->assertStatus(200);
+        $this->get('http://localhost/login')->assertStatus(200);
+    }
 }

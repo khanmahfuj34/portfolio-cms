@@ -24,11 +24,9 @@ class PortfolioNavItemService
      */
     public function getPublicNavItems(Portfolio $portfolio): Collection
     {
-        // Draft portfolios must not expose public navigation.
-        abort_unless(
-            $portfolio->status === 'published',
-            404
-        );
+        if (! $portfolio->isCurrentlyPublished()) {
+            return new Collection();
+        }
 
         return $portfolio->navItems()
             ->where('is_visible', true)

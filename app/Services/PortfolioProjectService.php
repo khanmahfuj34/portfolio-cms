@@ -24,7 +24,7 @@ class PortfolioProjectService
         Portfolio $portfolio,
         array $data
     ): PortfolioProject {
-        $data['technologies'] = $this->normalizeTechnologies(
+        $data['technologies'] = PortfolioProject::normalizeTechnologies(
             $data['technologies'] ?? []
         );
 
@@ -42,7 +42,7 @@ class PortfolioProjectService
             ->findOrFail($project->id);
 
         if (array_key_exists('technologies', $data)) {
-            $data['technologies'] = $this->normalizeTechnologies(
+            $data['technologies'] = PortfolioProject::normalizeTechnologies(
                 $data['technologies'] ?? []
             );
         }
@@ -62,22 +62,5 @@ class PortfolioProjectService
             ->findOrFail($project->id);
 
         $project->delete();
-    }
-    /**
-     * Normalize project technologies.
-     */
-    private function normalizeTechnologies(array $technologies): array
-    {
-        $normalized = array_map(
-            fn ($technology) => trim($technology),
-            $technologies
-        );
-
-        $normalized = array_filter(
-            $normalized,
-            fn ($technology) => $technology !== ''
-        );
-
-        return array_values(array_unique($normalized));
     }
 }

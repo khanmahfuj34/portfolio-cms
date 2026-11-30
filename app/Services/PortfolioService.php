@@ -3,6 +3,8 @@
 namespace App\Services;
 
 use App\Models\Portfolio;
+use App\Models\PortfolioProfile;
+use App\Models\PortfolioProject;
 use App\Models\User;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -17,6 +19,77 @@ class PortfolioService
         private readonly ?PortfolioPreviewService $previewService = null,
         private readonly ?CloudinaryProfilePhotoService $photoService = null
     ) {}
+
+    /**
+     * Retrieve paginated portfolio listings and single-query aggregate stats,
+     * optionally scoped to a specific Individual Admin owner.
+     *
+     * @return array{
+     *     portfolios: \Illuminate\Contracts\Pagination\LengthAwarePaginator,
+     *     stats: array<string, int>,
+     *     search: string,
+     *     status: ?string,
+     * }
+     */
+    public function getListingData(
+        ?User $owner = null,
+        string $search = '',
+        ?string $status = null,
+        int $perPage = 10
+    ): array {
+        $search = trim($search);
+        $baseQuery = $owner instanceof User ? $owner->portfolios() : Portfolio::query();
+
+        $relations = $owner instanceof User
+            ? ['profile', 'primaryDomain']
+            : ['profile', 'user', 'primaryDomain'];
+
+        $portfoliosQuery = (clone $baseQuery)
+            ->with($relations)
+            ->withCount('navItems');
+
+        if ($search !== '') {
+            $portfoliosQuery->where(function ($q) use ($search): void {
+                $q->where('name', 'like', "%{$search}%")
+                    ->orWhere('slug', 'like', "%{$search}%")
+                    ->orWhereHas('profile', function ($pq) use ($search): void {
+                        $pq->where('full_name', 'like', "%{$search}%")
+                            ->orWhere('email', 'like', "%{$search}%")
+                            ->orWhere('professional_title', 'like', "%{$search}%");
+                    });
+            });
+        }
+
+        if ($status && in_array($status, ['published', 'draft'], true)) {
+            $portfoliosQuery->where('status', $status);
+        }
+
+        $portfolios = $portfoliosQuery
+            ->latest('id')
+            ->paginate($perPage)
+            ->withQueryString();
+
+        $counts = (clone $baseQuery)
+            ->toBase()
+            ->selectRaw('COUNT(*) as total')
+            ->selectRaw("SUM(CASE WHEN status = 'published' THEN 1 ELSE 0 END) as published")
+            ->selectRaw("SUM(CASE WHEN status = 'draft' THEN 1 ELSE 0 END) as draft")
+            ->first();
+
+        $stats = [
+            'total' => (int) ($counts->total ?? 0),
+            'published' => (int) ($counts->published ?? 0),
+            'draft' => (int) ($counts->draft ?? 0),
+        ];
+
+        if ($owner instanceof User) {
+            $stats['domains'] = (clone $baseQuery)->whereHas('primaryDomain')->count();
+        } else {
+            $stats['profiles'] = PortfolioProfile::count();
+        }
+
+        return compact('portfolios', 'stats', 'search', 'status');
+    }
 
     /**
      * Atomically create a Portfolio, its associated Profile, Navbar items,
@@ -79,7 +152,7 @@ class PortfolioService
             if (!empty($projectsData)) {
                 foreach ($projectsData as $projectItem) {
                     if (is_array($projectItem) && !empty($projectItem['title'])) {
-                        $technologies = $this->normalizeTechnologies($projectItem['technologies'] ?? []);
+                        $technologies = PortfolioProject::normalizeTechnologies($projectItem['technologies'] ?? []);
                         $portfolio->projects()->create([
                             'title' => trim((string) $projectItem['title']),
                             'description' => $projectItem['description'] ?? null,
@@ -404,23 +477,5 @@ class PortfolioService
             }
         }
         return $prepared;
-    }
-
-    /**
-     * Normalize project technologies array.
-     */
-    protected function normalizeTechnologies(array $technologies): array
-    {
-        $normalized = array_map(
-            fn ($technology) => trim((string) $technology),
-            $technologies
-        );
-
-        $normalized = array_filter(
-            $normalized,
-            fn ($technology) => $technology !== ''
-        );
-
-        return array_values(array_unique($normalized));
     }
 }

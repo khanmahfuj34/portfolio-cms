@@ -45,9 +45,7 @@ class PortfolioContactService
      */
     public function isPublished(Portfolio $portfolio): bool
     {
-        return $portfolio->status === 'published'
-            && $portfolio->published_at !== null
-            && $portfolio->published_at <= now();
+        return $portfolio->isCurrentlyPublished();
     }
 
     /**

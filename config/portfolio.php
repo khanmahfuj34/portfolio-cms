@@ -15,6 +15,18 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Local Root-Level Portfolio TLD (Optional, Local/Testing Only)
+    |--------------------------------------------------------------------------
+    |
+    | When set in local/testing environments (e.g. "test"), portfolios resolve
+    | as independent root-level hostnames ({slug}.test) instead of nested
+    | subdomains under base_domain, while base_domain serves the CMS itself.
+    |
+    */
+    'local_portfolio_tld' => strtolower(trim((string) env('PORTFOLIO_LOCAL_TLD', ''), ". \t\n\r\0\x0B")),
+
+    /*
+    |--------------------------------------------------------------------------
     | Reserved Subdomain Labels
     |--------------------------------------------------------------------------
     |
@@ -29,6 +41,7 @@ return [
         'logout',
         'register',
         'dashboard',
+        'portfolio-cms',
         'profiles',
         'portfolios',
         'storage',

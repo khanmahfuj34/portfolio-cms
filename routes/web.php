@@ -19,24 +19,29 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Route;
 
 $baseDomain = config('portfolio.base_domain', 'localhost');
+$localPortfolioTld = strtolower(trim((string) config('portfolio.local_portfolio_tld', ''), ". \t\n\r\0\x0B"));
 
 /*
 |--------------------------------------------------------------------------
 | 1. Local / Platform Subdomain Public Portfolio Routes
 |--------------------------------------------------------------------------
-| Resolves {subdomain}.{base_domain} (e.g., http://mahfuj.localhost:8000)
-| via PortfolioDomainService and PublicPortfolioController::showByHost().
+| When PORTFOLIO_LOCAL_TLD is unset, resolves {subdomain}.{base_domain}
+| (e.g., http://mahfuj.localhost:8000). When PORTFOLIO_LOCAL_TLD is active
+| locally (e.g., "test"), root-level {slug}.test hosts are dispatched via
+| RootController + PublicPortfolioController::showByHost() below.
 */
-Route::domain('{subdomain}.' . $baseDomain)
-    ->where(['subdomain' => '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'])
-    ->group(function () {
-        Route::get('/', [PublicPortfolioController::class, 'showByHost'])
-            ->name('portfolio.subdomain.show');
+if ($localPortfolioTld === '' || ! app()->environment(['local', 'testing'])) {
+    Route::domain('{subdomain}.' . $baseDomain)
+        ->where(['subdomain' => '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'])
+        ->group(function () {
+            Route::get('/', [PublicPortfolioController::class, 'showByHost'])
+                ->name('portfolio.subdomain.show');
 
-        Route::post('/contact', [PortfolioContactController::class, 'sendByHost'])
-            ->middleware('throttle:portfolio-contact')
-            ->name('portfolio.subdomain.contact');
-    });
+            Route::post('/contact', [PortfolioContactController::class, 'sendByHost'])
+                ->middleware('throttle:portfolio-contact')
+                ->name('portfolio.subdomain.contact');
+        });
+}
 
 /*
 |--------------------------------------------------------------------------

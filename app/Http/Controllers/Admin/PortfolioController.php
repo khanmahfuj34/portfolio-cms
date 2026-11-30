@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\StorePortfolioRequest;
 use App\Models\Portfolio;
-use App\Models\PortfolioProfile;
 use App\Services\PortfolioService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,41 +22,12 @@ class PortfolioController extends Controller
      */
     public function index(Request $request): View
     {
-        $search = trim((string) $request->query('search', ''));
-        $status = $request->query('status');
+        $data = $this->portfolioService->getListingData(
+            search: (string) $request->query('search', ''),
+            status: $request->query('status')
+        );
 
-        $portfoliosQuery = Portfolio::with(['profile', 'user', 'primaryDomain'])
-            ->withCount('navItems');
-
-        if ($search !== '') {
-            $portfoliosQuery->where(function ($q) use ($search) {
-                $q->where('name', 'like', "%{$search}%")
-                  ->orWhere('slug', 'like', "%{$search}%")
-                  ->orWhereHas('profile', function ($pq) use ($search) {
-                      $pq->where('full_name', 'like', "%{$search}%")
-                         ->orWhere('email', 'like', "%{$search}%")
-                         ->orWhere('professional_title', 'like', "%{$search}%");
-                  });
-            });
-        }
-
-        if ($status && in_array($status, ['published', 'draft'], true)) {
-            $portfoliosQuery->where('status', $status);
-        }
-
-        $portfolios = $portfoliosQuery
-            ->latest('id')
-            ->paginate(10)
-            ->withQueryString();
-
-        $stats = [
-            'total' => Portfolio::count(),
-            'published' => Portfolio::where('status', 'published')->count(),
-            'draft' => Portfolio::where('status', 'draft')->count(),
-            'profiles' => PortfolioProfile::count(),
-        ];
-
-        return view('admin.portfolios.index', compact('portfolios', 'stats', 'search', 'status'));
+        return view('admin.portfolios.index', $data);
     }
 
     /**
@@ -86,41 +56,16 @@ class PortfolioController extends Controller
     public function store(
         StorePortfolioRequest $request
     ): RedirectResponse {
-        $validated = $request->validated();
-
-        // Separate Portfolio Information
-        $portfolioData = [
-            'name' => $validated['name'],
-            'slug' => $validated['slug'],
-            'description' => $validated['description'] ?? null,
-            'status' => $validated['status'] ?? 'draft',
-        ];
-
-        // Separate Profile Information (profile photo deferred for Cloudinary integration)
-        $profileData = [
-            'full_name' => $validated['full_name'],
-            'professional_title' => $validated['professional_title'] ?? null,
-            'email' => $validated['email'] ?? null,
-            'location' => $validated['location'] ?? null,
-            'bio' => $validated['bio'] ?? null,
-            'profile_photo_path' => null,
-        ];
-
-        // Normalized Navbar Items
-        $navItemsData = $validated['nav_items'];
-
-        // Skills & Projects Data
-        $skillsData = $validated['skills'] ?? [];
-        $projectsData = $validated['projects'] ?? [];
+        $payloads = $request->toPortfolioPayloads();
 
         try {
             $this->portfolioService->create(
                 $request->user(),
-                $portfolioData,
-                $profileData,
-                $navItemsData,
-                $skillsData,
-                $projectsData,
+                $payloads['portfolio'],
+                $payloads['profile'],
+                $payloads['nav_items'],
+                $payloads['skills'],
+                $payloads['projects'],
                 $request->file('profile_photo')
             );
         } catch (\RuntimeException $e) {

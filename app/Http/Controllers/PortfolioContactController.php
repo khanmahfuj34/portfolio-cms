@@ -47,7 +47,7 @@ class PortfolioContactController extends Controller
             abort(404);
         }
 
-        $domainRecord = $this->domainService->resolveVerifiedDomain($request->getHost());
+        $domainRecord = $this->domainService->resolveVerifiedDomainForRequest($request);
         if (! $domainRecord) {
             abort(404);
         }

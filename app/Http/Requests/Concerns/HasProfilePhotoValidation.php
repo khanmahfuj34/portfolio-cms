@@ -2,6 +2,8 @@
 
 namespace App\Http\Requests\Concerns;
 
+use App\Services\CloudinaryProfilePhotoService;
+
 trait HasProfilePhotoValidation
 {
     /**
@@ -19,9 +21,9 @@ trait HasProfilePhotoValidation
                 'nullable',
                 'file',
                 'image',
-                'mimes:jpg,jpeg,png,webp',
-                'mimetypes:image/jpeg,image/png,image/webp',
-                'max:5120',
+                'mimes:' . implode(',', CloudinaryProfilePhotoService::ALLOWED_FORMATS),
+                'mimetypes:' . implode(',', CloudinaryProfilePhotoService::ALLOWED_MIME_TYPES),
+                'max:' . CloudinaryProfilePhotoService::MAX_FILE_SIZE_KB,
             ],
         ];
 

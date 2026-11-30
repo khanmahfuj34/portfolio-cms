@@ -40,7 +40,7 @@ class AppServiceProvider extends ServiceProvider
                     ->where('slug', strtolower($slug))
                     ->value('id');
             } else {
-                $domain = app(PortfolioDomainService::class)->resolveVerifiedDomain($request->getHost());
+                $domain = app(PortfolioDomainService::class)->resolveVerifiedDomainForRequest($request);
                 $portfolioId = $domain?->portfolio_id;
             }
 

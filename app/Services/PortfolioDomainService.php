@@ -43,24 +43,40 @@ class PortfolioDomainService
      */
     public function isReservedSubdomain(string $label): bool
     {
+        $normalized = strtolower(trim($label));
         $reserved = array_map(
             static fn (mixed $item): string => strtolower(trim((string) $item)),
             (array) config('portfolio.reserved_subdomains', [])
         );
 
-        return in_array(strtolower(trim($label)), $reserved, true);
+        if (in_array($normalized, $reserved, true)) {
+            return true;
+        }
+
+        $localTld = $this->localPortfolioTld();
+        if ($localTld !== '') {
+            $baseDomain = $this->baseDomain();
+            $suffix = ".{$localTld}";
+            if (str_ends_with($baseDomain, $suffix)) {
+                $baseLabel = substr($baseDomain, 0, -strlen($suffix));
+                if ($baseLabel !== '' && $normalized === $baseLabel) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
-     * Build the full platform subdomain hostname from a slug.
+     * Build the full local or platform portfolio hostname from a slug.
      *
      * @throws InvalidArgumentException
      */
     public function buildSubdomainHostname(string $slug): string
     {
         $label = $this->normalizeSubdomainLabel($slug);
-        $baseDomain = $this->baseDomain();
-        $hostname = "{$label}.{$baseDomain}";
+        $hostname = "{$label}." . $this->portfolioHostSuffix();
 
         if (strlen($hostname) > 255 || ! preg_match(self::HOSTNAME_REGEX, $hostname)) {
             throw new InvalidArgumentException("Generated subdomain hostname '{$hostname}' is invalid or too long.");
@@ -185,14 +201,14 @@ class PortfolioDomainService
         $normalizedHost = $this->normalizeHostname($hostname);
         $baseDomain = $this->baseDomain();
 
-        if ($normalizedHost === $baseDomain) {
-            throw new InvalidArgumentException("Cannot assign base domain '{$baseDomain}' directly to a portfolio.");
+        if ($normalizedHost === $baseDomain || $this->isBaseHost($normalizedHost)) {
+            throw new InvalidArgumentException("Cannot assign base domain '{$normalizedHost}' directly to a portfolio.");
         }
 
         if ($type === PortfolioDomain::TYPE_SUBDOMAIN) {
-            $suffix = ".{$baseDomain}";
+            $suffix = '.' . $this->portfolioHostSuffix();
             if (! str_ends_with($normalizedHost, $suffix)) {
-                throw new InvalidArgumentException("Subdomain '{$normalizedHost}' must belong to base domain '{$baseDomain}'.");
+                throw new InvalidArgumentException("Subdomain '{$normalizedHost}' must belong to '{$this->portfolioHostSuffix()}'.");
             }
             $label = substr($normalizedHost, 0, -strlen($suffix));
             $this->normalizeSubdomainLabel($label);
@@ -263,23 +279,97 @@ class PortfolioDomainService
             return null;
         }
 
-        $baseDomain = $this->baseDomain();
-        if ($normalizedHost === $baseDomain) {
+        if ($this->isBaseHost($normalizedHost)) {
             return null;
         }
 
-        $suffix = ".{$baseDomain}";
-        if (str_ends_with($normalizedHost, $suffix)) {
-            $label = substr($normalizedHost, 0, -strlen($suffix));
-            if ($label === '' || str_contains($label, '.') || $this->isReservedSubdomain($label)) {
-                return null;
+        $localTld = $this->localPortfolioTld();
+        $expectedSuffix = '.' . $this->portfolioHostSuffix();
+        $platformLabel = null;
+
+        if (str_ends_with($normalizedHost, $expectedSuffix)) {
+            $platformLabel = $this->extractValidPlatformLabel(
+                substr($normalizedHost, 0, -strlen($expectedSuffix))
+            );
+            if ($platformLabel === null) {
+                // Reject invalid, multi-level, or reserved platform hostnames (e.g. md-sabit.nahid-rana.test)
+                $exactCustom = PortfolioDomain::query()
+                    ->where('domain', $normalizedHost)
+                    ->where('type', PortfolioDomain::TYPE_CUSTOM)
+                    ->where('is_verified', true)
+                    ->first();
+
+                return $exactCustom;
+            }
+        } elseif ($localTld !== '' && str_ends_with($normalizedHost, '.' . $this->baseDomain())) {
+            // In local root-TLD mode (e.g. `{slug}.test`), nested subdomains under base_domain
+            // (e.g. `md-sabit.portfolio-cms.test`) must not resolve as portfolios.
+            return PortfolioDomain::query()
+                ->where('domain', $normalizedHost)
+                ->where('type', PortfolioDomain::TYPE_CUSTOM)
+                ->where('is_verified', true)
+                ->first();
+        }
+
+        // Check an exact match first without filtering is_verified so an explicit
+        // unverified record cannot be bypassed by legacy hostname fallback.
+        $exactDomain = PortfolioDomain::query()
+            ->where('domain', $normalizedHost)
+            ->first();
+
+        if ($exactDomain !== null) {
+            return $exactDomain->is_verified ? $exactDomain : null;
+        }
+
+        if ($platformLabel !== null) {
+            return $this->resolveLegacyPlatformSubdomain($platformLabel);
+        }
+
+        return null;
+    }
+
+    /**
+     * Resolve and memoize the verified PortfolioDomain for the lifetime of a single HTTP request.
+     */
+    public function resolveVerifiedDomainForRequest(Request $request): ?PortfolioDomain
+    {
+        if ($request->attributes->has('_resolved_verified_domain')) {
+            return $request->attributes->get('_resolved_verified_domain');
+        }
+
+        $resolved = $this->resolveVerifiedDomain($request->getHost());
+        $request->attributes->set('_resolved_verified_domain', $resolved);
+
+        return $resolved;
+    }
+
+    /**
+     * Resolve the hostname to present/link publicly for a PortfolioDomain.
+     * Adapts legacy `.localhost` platform subdomains to the active local TLD
+     * or base domain without mutating database records or custom domains.
+     */
+    public function effectiveHostnameFor(PortfolioDomain $domain): string
+    {
+        if ($domain->type !== PortfolioDomain::TYPE_SUBDOMAIN) {
+            return $domain->domain;
+        }
+
+        $targetSuffix = $this->portfolioHostSuffix();
+        if (str_ends_with($domain->domain, ".{$targetSuffix}")) {
+            $label = $this->extractValidPlatformLabel(substr($domain->domain, 0, -strlen(".{$targetSuffix}")));
+            if ($label !== null) {
+                return $domain->domain;
             }
         }
 
-        return PortfolioDomain::query()
-            ->where('domain', $normalizedHost)
-            ->where('is_verified', true)
-            ->first();
+        if (str_ends_with($domain->domain, '.localhost')) {
+            $label = $this->extractValidPlatformLabel(substr($domain->domain, 0, -strlen('.localhost')));
+            if ($label !== null) {
+                return "{$label}.{$targetSuffix}";
+            }
+        }
+
+        return $domain->domain;
     }
 
     /**
@@ -298,7 +388,9 @@ class PortfolioDomainService
             $portSuffix = ':' . $port;
         }
 
-        return "{$scheme}://{$domain->domain}{$portSuffix}";
+        $hostname = $this->effectiveHostnameFor($domain);
+
+        return "{$scheme}://{$hostname}{$portSuffix}";
     }
 
     /**
@@ -320,7 +412,10 @@ class PortfolioDomainService
             return true;
         }
 
-        if (in_array($baseDomain, ['localhost', '127.0.0.1'], true) && app()->environment(['local', 'testing'])) {
+        if (
+            app()->environment(['local', 'testing'])
+            && (in_array($baseDomain, ['localhost', '127.0.0.1'], true) || $this->localPortfolioTld() !== '')
+        ) {
             return in_array($host, ['localhost', '127.0.0.1', '::1'], true);
         }
 
@@ -363,6 +458,64 @@ class PortfolioDomainService
     public function baseDomain(): string
     {
         return strtolower(trim((string) config('portfolio.base_domain', 'localhost')));
+    }
+
+    /**
+     * Get the optional local root-level portfolio TLD (e.g. "test"), restricted to local/testing.
+     */
+    public function localPortfolioTld(): string
+    {
+        if (! app()->environment(['local', 'testing'])) {
+            return '';
+        }
+
+        return strtolower(trim((string) config('portfolio.local_portfolio_tld', ''), ". \t\n\r\0\x0B"));
+    }
+
+    /**
+     * Get the hostname suffix assigned to new/adapted platform portfolios.
+     */
+    public function portfolioHostSuffix(): string
+    {
+        $localTld = $this->localPortfolioTld();
+
+        return $localTld !== '' ? $localTld : $this->baseDomain();
+    }
+
+    private function extractValidPlatformLabel(string $label): ?string
+    {
+        if (
+            $label === ''
+            || strlen($label) > 63
+            || str_contains($label, '.')
+            || ! preg_match(self::LABEL_REGEX, $label)
+            || $this->isReservedSubdomain($label)
+        ) {
+            return null;
+        }
+
+        return $label;
+    }
+
+    private function resolveLegacyPlatformSubdomain(string $label): ?PortfolioDomain
+    {
+        $legacyLocalhostDomain = PortfolioDomain::query()
+            ->where('domain', "{$label}.localhost")
+            ->where('type', PortfolioDomain::TYPE_SUBDOMAIN)
+            ->where('is_verified', true)
+            ->first();
+
+        if ($legacyLocalhostDomain !== null) {
+            return $legacyLocalhostDomain;
+        }
+
+        return PortfolioDomain::query()
+            ->where('type', PortfolioDomain::TYPE_SUBDOMAIN)
+            ->where('is_verified', true)
+            ->whereHas('portfolio', static fn ($query) => $query->where('slug', $label))
+            ->orderByDesc('is_primary')
+            ->orderBy('id')
+            ->first();
     }
 
     private function isUniqueConstraintViolation(QueryException $e): bool

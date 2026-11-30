@@ -44,7 +44,7 @@ class PublicPortfolioController extends Controller
      */
     public function showByHost(Request $request): Response
     {
-        $domainRecord = $this->domainService->resolveVerifiedDomain($request->getHost());
+        $domainRecord = $this->domainService->resolveVerifiedDomainForRequest($request);
         if (! $domainRecord) {
             abort(404);
         }
@@ -95,11 +95,7 @@ class PublicPortfolioController extends Controller
      */
     private function authorizeAndRender(Request $request, Portfolio $portfolio): Response
     {
-        $isPublished = $portfolio->status === 'published'
-            && $portfolio->published_at !== null
-            && $portfolio->published_at <= now();
-
-        if ($isPublished) {
+        if ($portfolio->isCurrentlyPublished()) {
             return $this->renderPortfolio($portfolio, isPreview: false);
         }
 

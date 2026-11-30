@@ -20,7 +20,11 @@ class CloudinaryProfilePhotoService
      *
      * @var array<int, string>
      */
-    private const ALLOWED_FORMATS = ['jpg', 'jpeg', 'png', 'webp'];
+    public const ALLOWED_FORMATS = ['jpg', 'jpeg', 'png', 'webp'];
+
+    public const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'webp'];
+
+    public const MAX_FILE_SIZE_KB = 5120;
 
     private const MAX_WIDTH = 800;
 

@@ -40,8 +40,6 @@ class PortfolioNavItemController extends Controller
         StorePortfolioNavItemRequest $request,
         Portfolio $portfolio
     ): RedirectResponse {
-        Gate::authorize('update', $portfolio);
-
         $this->navItemService->create(
             $portfolio,
             $request->validated()
@@ -61,8 +59,6 @@ class PortfolioNavItemController extends Controller
         Portfolio $portfolio,
         int $navItem
     ): RedirectResponse {
-        Gate::authorize('update', $portfolio);
-
         $this->navItemService->update(
             $portfolio,
             $navItem,

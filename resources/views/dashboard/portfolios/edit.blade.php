@@ -26,7 +26,7 @@
                 </div>
                 @if ($portfolio->primaryDomain)
                     <p class="text-xs text-ink-mute font-mono">
-                        Subdomain: {{ $portfolio->primaryDomain->domain }}
+                        Subdomain: {{ $domainService->effectiveHostnameFor($portfolio->primaryDomain) }}
                     </p>
                 @endif
             </div>
